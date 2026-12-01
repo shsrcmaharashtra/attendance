@@ -60,6 +60,7 @@ button.b.g{border-radius:10px}
 .bub.me{align-self:flex-end;background:linear-gradient(135deg,#17806f,#2f6fb0);color:#fff}.bub small{display:block;opacity:.7;font-size:11px}
 .ci{padding:7px;border-radius:10px;cursor:pointer;display:flex;gap:8px;align-items:center}.ci:hover,.ci.on{background:var(--ln)}
 @media(max-width:720px){.chat{grid-template-columns:1fr}}
+.cd.fv{background:rgba(139,92,246,.30)}.cd.co{background:rgba(234,179,8,.40)}
 </style></head><body>
 <header><div id="who"></div><h1 style="display:flex;align-items:center;gap:8px"><img src="logo.png" alt="" height="62" style="background:#fff;border-radius:6px;padding:2px" onerror="this.remove()">Attendance &amp; Leave</h1><nav id="nav"></nav></header><div id="tick" class="tick"></div>
 <main id="app"></main>
@@ -107,16 +108,28 @@ const apprs=()=>(me.reportsTo&&me.reportsTo.length)?me.reportsTo:[OWNER];
 const tm=ms=>ms?new Date(ms).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'';
 const toast=(e,t)=>{const d=document.createElement('div');d.className='toast';d.innerHTML=`<span>${e}</span>${esc(t)}`;document.body.appendChild(d);setTimeout(()=>d.remove(),3400)};
 const EMJ={Pending:'⏳',Approved:'✅',Rejected:'❌'},tag=s=>`<span class="tag ${s}">${EMJ[s]||''} ${s}</span>`;
-async function notify(type,id){try{if(!MAIL_URL){toast('⚠️','Email service is not connected (MAIL_URL is empty).');return}
- const token=await auth.currentUser.getIdToken(),r=await fetch(MAIL_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({type,id,token})}),t=(await r.text()).trim();
+async function notify(type,id,col){try{if(!MAIL_URL){toast('⚠️','Email service is not connected (MAIL_URL is empty).');return}
+ const token=await auth.currentUser.getIdToken(),r=await fetch(MAIL_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({type,id,col,token})}),t=(await r.text()).trim();
  if(t!=='ok')toast('⚠️','Email not sent: '+t.slice(0,120))}catch(e){toast('⚠️','Email request failed: '+e.message)}}
 const xl=async(sheets,name)=>{if(!window.XLSX)await new Promise((r,j)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=r;s.onerror=j;document.head.appendChild(s)});
  const wb=XLSX.utils.book_new();Object.entries(sheets).forEach(([n,r])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r),n));XLSX.writeFile(wb,name)};
-const LH=['Name','Email','Post','Department','Type','From','To','Days','Reason','Status','Decided by'],LR=l=>[l.name,l.email,l.post||'',l.dept||'',l.type,l.from,l.to,days(l),l.note||'',l.status,l.decidedBy||''];
+const LH=['Name','Email','Post','Department','Type','From','To','Days','Reason','Status','Decided by'],LR=l=>[l.name,l.email,l.post||'',l.dept||'',l.type,l.from,l.to,days(l),(l.place?l.place+' · ':'')+(l.note||''),l.status,l.decidedBy||''];
 const used=ls=>ls.filter(l=>l.status==='Approved'&&DEDUCT.includes(l.type)&&l.from.startsWith(String(new Date().getFullYear()))).reduce((a,l)=>a+days(l),0);
 const gp=()=>new Promise((res,rej)=>{if(!navigator.geolocation)return rej({message:'This device does not support location.'});navigator.geolocation.getCurrentPosition(p=>res(p.coords),e=>rej({message:e.code===1?'Location permission was denied. Allow location for this site in your browser settings and try again.':'Could not get your location. Turn on GPS/location and try again.'}),{enableHighAccuracy:true,timeout:20000,maximumAge:0})});
 const hav=(a,b,c,d)=>{const R=6371000,r=x=>x*Math.PI/180,x=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
 const offCfg=async()=>{try{const s=await getDoc(doc(db,'config','office'));return s.exists()?s.data():null}catch(e){return null}};
+const FV='Field visit',coDays=c=>c.half?.5:1;
+const addYear=d=>{const y=+d.slice(0,4)+1,r=d.slice(4);return r==='-02-29'?y+'-02-28':y+r},dd=x=>new Date(x+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
+function coAlloc(cs,ls,extra){const cr=cs.filter(c=>c.status==='Approved').sort((a,b)=>a.workDate<b.workDate?-1:1).map(c=>({c,days:coDays(c),rem:coDays(c),exp:addYear(c.workDate)}));
+ const us=[...ls.filter(l=>l.type==='Compensatory leave'&&l.status!=='Rejected'),...(extra?[extra]:[])].sort((a,b)=>a.from<b.from?-1:1);let short=0;
+ us.forEach(l=>{let n=days(l);for(const k of cr){if(!n)break;if(k.exp<l.from||k.rem<=0)continue;const u=Math.min(k.rem,n);k.rem-=u;n-=u}short+=n});return{cr,short}}
+const coBal=(cs,ls)=>{const t=today();return coAlloc(cs,ls).cr.filter(k=>k.exp>=t).reduce((a,k)=>a+k.rem,0)};
+const myFV=async()=>{const t=today();return (await get(query(C('leaves'),where('uid','==',uid)))).find(l=>l.type===FV&&l.status==='Approved'&&l.from<=t&&t<=l.to)||null};
+const boardPut=(id,l)=>setDoc(doc(db,'board',id),{uid:l.uid,name:l.name,dept:l.dept||'',kind:l.type===FV?'fv':'leave',place:l.place||'',from:l.from,to:l.to,half:!!l.half}).catch(()=>{});
+async function syncBoard(){try{const [ls,bd]=await Promise.all([get(query(C('leaves'),where('to','>=',today()))),get(query(C('board'),where('to','>=',today())))]),have=new Set(bd.map(x=>x.id));ls.filter(l=>l.status==='Approved'&&!have.has(l.id)).slice(0,100).forEach(l=>boardPut(l.id,l))}catch(e){}}
+async function onLeaveToday(){const t=today();if(off(t))return `<div class="card"><h2>🌴 Who is on leave today</h2><p class="mu">Today is ${HOL[t]?'a holiday ('+esc(HOL[t])+')':'a weekly off'}. 🎉</p></div>`;
+ const b=(await get(query(C('board'),where('to','>=',t)))).filter(x=>x.from<=t),lv=b.filter(x=>x.kind!=='fv'),fv=b.filter(x=>x.kind==='fv'),li=x=>`<li><b>${esc(x.name)}</b>${x.dept?' · '+esc(x.dept):''}${x.half?' (half day)':''}${x.place?' — 📍 '+esc(x.place):''}</li>`;
+ return `<div class="card"><h2>🌴 Who is on leave today</h2>${lv.length?`<ul style="margin:6px 0 0 18px">${lv.map(li).join('')}</ul>`:'<p class="mu">Nobody is on leave today.</p>'}<h2 style="margin-top:14px">🚗 On field visit today</h2>${fv.length?`<ul style="margin:6px 0 0 18px">${fv.map(li).join('')}</ul>`:'<p class="mu">Nobody is on a field visit today.</p>'}<p class="mu" style="margin-top:8px">Only names are shown, never the type of leave or the reason.</p></div>`}
 let HDB=false,NOTICE='',POST=null,AF={m:'all',v:''},MSGS=[],CHU=null,CUR=null,CURO=null,CURN='',DIR=[];
 const MON=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function fixDates(r){if(!r)return;const w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),ns=[];while(w.nextNode())ns.push(w.currentNode);
@@ -134,7 +147,7 @@ function syncDir(){setDoc(doc(db,'directory',uid),{name:me.name,nameLower:(me.na
 function startChat(){if(CHU)CHU();CHU=onSnapshot(query(C('messages'),where('members','array-contains',uid)),s=>{MSGS=s.docs.map(d=>({id:d.id,...d.data()}));const b=document.querySelector('#nav [data-k="chat"]');if(b)b.textContent='💬 Chat'+(unread()?' ('+unread()+')':'');if(tab==='chat')paintChat()},()=>{})}
 async function syncAllDir(){try{const [us,dr]=await Promise.all([get(query(C('users'))),get(query(C('directory')))]),have=new Set(dr.map(x=>x.id)),w=writeBatch(db);let n=0;
  us.forEach(u=>{if(!have.has(u.id)&&u.name){w.set(doc(db,'directory',u.id),{name:u.name,nameLower:(u.name||'').toLowerCase(),post:u.post||'',dept:u.dept||'',hr:false});n++}});if(n)await w.commit()}catch(e){}}
-function afterLogin(){syncDir();startChat();if(isOwner)syncAllDir()}
+function afterLogin(){syncDir();startChat();if(isOwner){syncAllDir();syncBoard()}}
 function paintMsgs(){const B=$('#msgs');if(!B||!CUR)return;const ms=MSGS.filter(m=>m.chat===CUR).sort((a,b)=>a.ts-b.ts);let last='';
  B.innerHTML=ms.map(m=>{const d=fmt(new Date(m.ts)),h=d!==last?`<div class="mu" style="text-align:center">${d}</div>`:'';last=d;return h+`<div class="bub ${m.from===uid?'me':''}">${esc(m.text)}<small>${tm(m.ts)}</small></div>`}).join('')||'<p class="mu">Say hello 👋</p>';
  B.scrollTop=B.scrollHeight;fixDates(B);if(ms.length){try{localStorage.setItem('seen_'+uid+'_'+CUR,String(ms[ms.length-1].ts))}catch(e){}}}
@@ -186,22 +199,27 @@ function show(){const t={mine:'🌴 My leave',cal:'📅 Calendar',check:'📍 Ch
  $('#app').innerHTML='<p class="mu">Loading…</p>';({mine,cal,ana,chat,check,team,report,hol,people,prof})[tab]().then(h=>{$('#app').innerHTML=h;fixDates($('#app'));fixDates($('#who'));fixDates($('#tick'));enh($('#app'));setTimeout(()=>topScroll($('#app')),80);if(POST){const f=POST;POST=null;f()}}).catch(e=>$('#app').innerHTML=`<div class="card err">Error: ${esc(e.message)}</div>`)}
 
 async function mine(){
- const ls=(await get(query(C('leaves'),where('uid','==',uid)))).sort((a,b)=>a.from<b.from?1:-1),u=used(ls),al=me.allow??21;
+ const [ls1,cos]=await Promise.all([get(query(C('leaves'),where('uid','==',uid))),get(query(C('compoffs'),where('uid','==',uid)))]);const ls=ls1.sort((a,b)=>a.from<b.from?1:-1),u=used(ls),al=me.allow??21,cb=coBal(cos,ls),A2=coAlloc(cos,ls),byId=Object.fromEntries(A2.cr.map(k=>[k.c.id,k])),soonD=fmt(new Date(Date.now()+30*864e5)),soon=A2.cr.filter(k=>k.rem>0&&k.exp>=today()&&k.exp<=soonD);
  return `<div class="hero"><video class="bn" src="hero.mp4" autoplay muted loop playsinline onerror="this.remove()"></video><img class="bn" src="banner.jpg" alt="" onerror="this.remove()"><span class="fl" style="left:55%">🩺</span><span class="fl" style="left:68%;animation-delay:2s">💊</span><span class="fl" style="left:80%;animation-delay:4s">❤️</span><span class="fl" style="left:90%;animation-delay:1s">🏥</span>${me.photo?`<img src="${me.photo}" alt="" style="width:88px;height:88px;border-radius:50%;object-fit:cover;border:3px solid #fff">`:'<div style="font-size:48px">🏥</div>'}<div><div style="font-size:21px;font-weight:700">👋 Hello, ${esc(me.name)}!</div><div style="opacity:.92">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · Have a great day 💚</div><div style="width:220px;max-width:60vw">${ECG}</div></div></div>
- <div class="tiles"><div class="tile"><span>🌴</span><b>${al-u}</b><small>Leave days left</small></div><div class="tile"><span>📆</span><b>${u}</b><small>Used this year (of ${al})</small></div><div class="tile"><span>⏳</span><b>${ls.filter(l=>l.status==='Pending').length}</b><small>Waiting approval</small></div><div class="tile"><span>✅</span><b>${ls.filter(l=>l.status==='Approved').length}</b><small>Approved requests</small></div></div>
+ <div class="tiles"><div class="tile"><span>🌴</span><b>${al-u}</b><small>Leave days left</small></div><div class="tile"><span>📆</span><b>${u}</b><small>Used this year (of ${al})</small></div><div class="tile"><span>⏳</span><b>${ls.filter(l=>l.status==='Pending').length}</b><small>Waiting approval</small></div><div class="tile"><span>✅</span><b>${ls.filter(l=>l.status==='Approved').length}</b><small>Approved requests</small></div><div class="tile"><span>⭐</span><b>${cb}</b><small>Comp-off days available</small></div></div>
  <div class="card" style="padding:10px 14px"><small class="mu">Leave used: ${Math.min(100,Math.round(u/(al||1)*100))}% of yearly allowance</small><div class="pg"><i style="width:${Math.min(100,Math.round(u/(al||1)*100))}%"></i></div></div>
  <div class="card"><h2>📝 Request leave</h2><div class="row"><label>Type<select id="t">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select></label>
  <label>From<input type="date" id="f" value="${today()}"></label><label>To<input type="date" id="o" value="${today()}"></label>
  <label>Reason<input id="r" placeholder="Optional"></label><label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="h">Half day</label>
  <button class="b" data-a="req">Submit</button></div><p class="err" id="m"></p></div>
- <div class="card"><div class="row"><h2 style="margin:0">📋 My requests</h2><button class="b s g" data-a="dlmine">⬇ Download my leave data</button></div>${ls.length?`<div class="tw"><table><tr><th>Type</th><th>Dates</th><th>Days</th><th>Status</th><th></th></tr>${ls.map(l=>`<tr><td>${esc(l.type)}</td><td>${l.from} to ${l.to}</td><td>${days(l)}</td><td>${tag(l.status)}</td><td>${l.status==='Pending'?`<button class="b s g" data-a="del" data-k="${l.id}">Cancel</button>`:''}</td></tr>`).join('')}</table></div>`:'<p class="mu">No requests yet.</p>'}</div>`}
+ <div class="card"><h2>⭐ Comp-off (compensatory off)</h2><p class="mu">Worked on a holiday or weekly off? Register it here. After approval it becomes comp-off balance, and you can apply leave of type <b>Compensatory leave</b>. Available now: <b>${cb}</b> day(s). <b>Comp-off is valid for 1 year</b> from the date you worked; unused days then expire.${soon.length?`<br><span class="err">⚠ ${soon.reduce((a,k)=>a+k.rem,0)} day(s) will expire within 30 days. Use them soon.</span>`:''}</p>
+ <div class="row"><label>Date you worked<input type="date" id="cw"></label><label>Work done / reason<input id="cr" placeholder="e.g. Field survey, training, urgent report"></label><label style="flex-direction:row;align-items:center;gap:5px"><input type="checkbox" id="ch">Half day</label><button class="b" data-a="coreg">Register comp-off</button></div>
+ ${cos.length?`<div class="tw"><table><tr><th>Worked on</th><th>Days</th><th>Valid until</th><th>Left</th><th>Reason</th><th>Status</th><th></th></tr>${cos.sort((a,b)=>a.workDate<b.workDate?1:-1).map(c=>{const k=byId[c.id];return `<tr><td>${c.workDate}</td><td>${coDays(c)}</td><td>${addYear(c.workDate)}</td><td>${k?(k.exp<today()&&k.rem>0?'<span class="err">Expired</span>':k.rem):'—'}</td><td>${esc(c.note||'')}</td><td>${tag(c.status)}</td><td>${c.status==='Pending'?`<button class="b s g" data-a="cdel" data-k="${c.id}">Cancel</button>`:''}</td></tr>`}).join('')}</table></div>`:''}</div>
+ <div class="card"><h2>🚗 Field visit</h2><p class="mu">Going out for field work? Apply here. After approval you show as <b>on field visit</b> (not absent), no leave is deducted, and on those days you can check in from the field.</p>
+ <div class="row"><label>From<input type="date" id="ff" value="${today()}"></label><label>To<input type="date" id="ft" value="${today()}"></label><label>Place / area<input id="fp" placeholder="e.g. Hingoli district"></label><label>Purpose<input id="fo" placeholder="e.g. PHC supervision"></label><button class="b" data-a="fvreq">Apply field visit</button></div><p class="err" id="m2"></p></div>
+ <div class="card"><div class="row"><h2 style="margin:0">📋 My requests</h2><button class="b s g" data-a="dlmine">⬇ Download my leave data</button></div>${ls.length?`<div class="tw"><table><tr><th>Type</th><th>Dates</th><th>Days</th><th>Status</th><th></th></tr>${ls.map(l=>`<tr><td>${esc(l.type)}${l.place?' · '+esc(l.place):''}</td><td>${l.from} to ${l.to}</td><td>${days(l)}</td><td>${tag(l.status)}</td><td>${l.status==='Pending'?`<button class="b s g" data-a="del" data-k="${l.id}">Cancel</button>`:''}</td></tr>`).join('')}</table></div>`:'<p class="mu">No requests yet.</p>'}</div>`}
 
-async function check(){const s=await getDoc(doc(db,'attendance',today()+'_'+uid)),d=s.exists()?s.data():null,o=await offCfg();let loc=null,note='';
+async function check(){const s=await getDoc(doc(db,'attendance',today()+'_'+uid)),d=s.exists()?s.data():null,o=await offCfg(),fvL=await myFV();let loc=null,note='';
  if(o&&!isOwner){try{const c=await gp();loc={acc:Math.round(c.accuracy),dist:Math.round(hav(o.lat,o.lng,c.latitude,c.longitude))}}catch(e){note=e.message}}
- const inside=!o||isOwner||(loc&&loc.dist<=o.radius&&loc.acc<=200);
+ const inside=!o||isOwner||fvL||(loc&&loc.dist<=o.radius&&loc.acc<=200);
  if(!inside&&loc)note=loc.acc>200?`Your location is not accurate enough (±${loc.acc} m). Go near a window or outside, turn on GPS and try again.`:`You are about ${loc.dist} m from the office. Check-in works only within ${o.radius} m of the office premises.`;
  return `<div class="card"><h2>Today, ${today()}</h2><p>${d?`✅ <b>${d.status}</b> · Checked in at <b>${tm(d.at)}</b>${d.out?` · 🚪 Checked out at <b>${tm(d.out)}</b> · ⏱ Worked <b>${hrs(d.at,d.out)}</b>`:''}`:'You have not checked in yet.'}</p>${d&&!d.out&&inside?`<p><button class="b" data-a="co">🚪 Check out</button></p>`:''}
- ${inside?`<div class="row">${['Present','Late','Half day'].map(k=>`<button class="b ${d&&d.status===k?'':'g'}" data-a="ci" data-k="${k}">${{Present:'✅ Present',Late:'⏰ Late','Half day':'🌗 Half day'}[k]}</button>`).join('')}</div>${o&&!isOwner?`<p class="mu">📍 You are inside the office area (about ${loc.dist} m from the centre).</p>`:''}`:`<p class="err">${esc(note)}</p><button class="b g" data-a="tab" data-k="check">Check my location again</button>`}
+ ${inside?`<div class="row">${['Present','Late','Half day'].map(k=>`<button class="b ${d&&d.status===k?'':'g'}" data-a="ci" data-k="${k}">${{Present:'✅ Present',Late:'⏰ Late','Half day':'🌗 Half day'}[k]}</button>`).join('')}</div>${fvL?`<p class="mu">🚗 Approved field visit today: <b>${esc(fvL.place||'')}</b>. You can check in from the field; your location is recorded.</p>`:(o&&!isOwner&&loc?`<p class="mu">📍 You are inside the office area (about ${loc.dist} m from the centre).</p>`:'')}`:`<p class="err">${esc(note)}</p><button class="b g" data-a="tab" data-k="check">Check my location again</button>`}
  ${isOwner&&o?'<p class="mu">HR: the office-location check is not applied to you.</p>':''}${!o?'<p class="mu">Office location is not set yet, so check-in works from anywhere.</p>':''}</div>`}
 
 async function prof(){photoData=null;return `<div class="card"><h2>🙋 My profile</h2><div class="row"><div id="phv" style="width:170px;height:170px">${me.photo?`<img src="${me.photo}" style="width:170px;height:170px;border-radius:50%;object-fit:cover">`:avatar(me).replace('class="av"','class="av" style="width:170px;height:170px;font-size:68px"')}</div>
@@ -212,12 +230,13 @@ async function prof(){photoData=null;return `<div class="card"><h2>🙋 My profi
 
 const canDecide=l=>l.uid!==uid&&l.status==='Pending'&&!l.head&&(isOwner||(l.approvers||[]).includes(em));
 async function team(){
- const [ls,us]=await Promise.all([get(isOwner?query(C('leaves')):query(C('leaves'),where('approvers','array-contains',em))),get(isOwner?query(C('users')):query(C('users'),where('reportsTo','array-contains',em)))]);
+ const [ls,us,cos]=await Promise.all([get(isOwner?query(C('leaves')):query(C('leaves'),where('approvers','array-contains',em))),get(isOwner?query(C('users')):query(C('users'),where('reportsTo','array-contains',em))),get(isOwner?query(C('compoffs')):query(C('compoffs'),where('approvers','array-contains',em)))]);
  const t=today(),ats=await Promise.all(us.map(u=>getDoc(doc(db,'attendance',t+'_'+u.id)))),at={};ats.forEach((s,i)=>{if(s.exists())at[us[i].id]=s.data()});
  const pend=ls.filter(l=>l.status==='Pending'),hist=ls.filter(l=>l.status!=='Pending').sort((a,b)=>a.from<b.from?1:-1).slice(0,100);
- const st=u=>{const a=at[u.id];if(a)return a.status;if(ls.some(l=>l.uid===u.id&&l.status==='Approved'&&l.from<=t&&t<=l.to))return'On leave';return off(t)?(HOL[t]||'Off day'):'Not in yet'};
- const row=l=>`<td>${esc(l.name)}</td><td>${esc(l.type)}</td><td>${l.from} to ${l.to}</td><td>${days(l)}</td><td>${esc(l.note||'')}</td>`;
+ const st=u=>{const a=at[u.id];if(a)return a.status;{const lv=ls.find(l=>l.uid===u.id&&l.status==='Approved'&&l.from<=t&&t<=l.to);if(lv)return lv.type===FV?'On field visit':'On leave'}return off(t)?(HOL[t]||'Off day'):'Not in yet'};
+ const row=l=>`<td>${esc(l.name)}</td><td>${esc(l.type)}</td><td>${l.from} to ${l.to}</td><td>${days(l)}</td><td>${l.place?'📍 '+esc(l.place)+' · ':''}${esc(l.note||'')}</td>`;
  return `<div class="card"><h2>⏳ Waiting for approval (${pend.length})</h2>${pend.length?`<div class="tw"><table><tr><th>Name</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th></th></tr>${pend.map(l=>`<tr>${row(l)}<td>${canDecide(l)?`<button class="b s" data-a="set" data-k="${l.id}" data-v="Approved">Approve</button> <button class="b s g" data-a="set" data-k="${l.id}" data-v="Rejected">Reject</button>`:'<span class="mu">View only</span>'}</td></tr>`).join('')}</table></div>`:'<p class="mu">Nothing waiting.</p>'}</div>
+ <div class="card"><h2>⭐ Comp-off requests (${cos.filter(c=>c.status==='Pending').length})</h2>${cos.filter(c=>c.status==='Pending').length?`<div class="tw"><table><tr><th>Name</th><th>Worked on</th><th>Days</th><th>Reason</th><th></th></tr>${cos.filter(c=>c.status==='Pending').map(c=>`<tr><td>${esc(c.name)}</td><td>${c.workDate}</td><td>${coDays(c)}</td><td>${esc(c.note||'')}</td><td>${canDecide(c)?`<button class="b s" data-a="cset" data-k="${c.id}" data-v="Approved">Approve</button> <button class="b s g" data-a="cset" data-k="${c.id}" data-v="Rejected">Reject</button>`:'<span class="mu">View only</span>'}</td></tr>`).join('')}</table></div>`:'<p class="mu">Nothing waiting.</p>'}</div>
  <div class="card"><h2>📍 Today</h2><div class="tw"><table><tr><th>Name</th><th>Department</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th></tr>${us.sort((a,b)=>a.name<b.name?-1:1).map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.dept||'')}</td><td>${st(u)}</td><td>${tm((at[u.id]||{}).at)}</td><td>${tm((at[u.id]||{}).out)}</td><td>${hrs((at[u.id]||{}).at,(at[u.id]||{}).out)}</td></tr>`).join('')}</table></div></div>
  <div class="card"><h2>🗂 Leave history</h2>${hist.length?`<div class="tw"><table><tr><th>Name</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th></tr>${hist.map(l=>`<tr>${row(l)}<td>${tag(l.status)}</td></tr>`).join('')}</table></div>`:'<p class="mu">No history yet.</p>'}</div>`}
 
@@ -227,12 +246,14 @@ async function hol(){await loadHol();const ed=has('holidays'),e=Object.entries(H
  <div class="tw"><table><tr><th>Date</th><th>Day</th><th>Holiday</th>${ed?'<th></th>':''}</tr>${e.map(([d,n])=>`<tr><td>${d}</td><td>${new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'long'})}</td><td>${esc(n)}</td>${ed?`<td><button class="b s g" data-a="rh" data-k="${d}">Remove</button></td>`:''}</tr>`).join('')||'<tr><td colspan="4" class="mu">No holidays.</td></tr>'}</table></div>
  <p class="mu">Saturdays and Sundays are weekly offs. Holidays are not counted as leave days.</p></div>`}
 
-let calMode='me',TL=[],calM=today().slice(0,7),CD={ls:[],A:{},start:''};
-const dayInfo0=ds=>{const {ls,A,start}=CD,t=today(),a=A[ds],l=ls.find(x=>x.from<=ds&&ds<=x.to&&x.status!=='Rejected'),h=HOL[ds],wk=WK.includes(new Date(ds+'T00:00').getDay());
+let calMode='me',TL=[],calM=today().slice(0,7),CD={ls:[],A:{},cs:[],start:''};
+const dayInfo0=ds=>{const {ls,A,start,cs=[]}=CD,t=today(),a=A[ds],l=ls.find(x=>x.from<=ds&&ds<=x.to&&x.status!=='Rejected'),h=HOL[ds],wk=WK.includes(new Date(ds+'T00:00').getDay());
+ {const co=cs.find(c=>c.workDate===ds&&c.status!=='Rejected');if(co)return{c:'co',e:'⭐',t:'Comp-off '+(co.status==='Approved'?'earned':'requested (waiting for approval)')+' · worked on this day'+(co.half?' (half day)':'')+(co.note?' · '+co.note:'')+(co.status==='Approved'?' · valid until '+dd(addYear(co.workDate)):'')}}
  if(h)return{c:'h',e:'🎉',t:'Holiday: '+h};
+ if(a&&a.fv)return{c:'fv',e:'🚗',t:'Field visit · checked in '+tm(a.at)+(a.place?' · '+a.place:'')};
  if(a)return a.status==='Late'?{c:'l',e:'⏰',t:'Late · checked in '+tm(a.at)}:a.status==='Half day'?{c:'hd',e:'🌗',t:'Half day · checked in '+tm(a.at)}:{c:'p',e:'✅',t:'Present · checked in '+tm(a.at)};
  if(wk)return{c:'w',e:'',t:'Weekly off'};
- if(l)return l.status==='Approved'?{c:'lv',e:'🌴',t:l.type+(l.half?' (half day)':'')+' · approved'+(l.note?' · '+l.note:'')}:{c:'pn',e:'⏳',t:l.type+' · waiting for approval'};
+ if(l)return l.type===FV?(l.status==='Approved'?{c:'fv',e:'🚗',t:'Field visit · '+(l.place||'')+(l.note?' · '+l.note:'')+' · approved'}:{c:'pn',e:'🚗',t:'Field visit · '+(l.place||'')+' · waiting for approval'}):(l.status==='Approved'?{c:'lv',e:'🌴',t:l.type+(l.half?' (half day)':'')+' · approved'+(l.note?' · '+l.note:'')}:{c:'pn',e:'⏳',t:l.type+' · waiting for approval'});
  if(ds<t&&ds>=start)return{c:'a',e:'🔴',t:'Absent (no check-in and no approved leave)'};
  return{c:'f',e:'',t:ds<t?'':'Working day'}};
 const dayInfo=ds=>{const x=dayInfo0(ds),a=CD.A[ds];if(a&&a.out&&x.t)x.t+=' · out '+tm(a.out)+' · worked '+hrs(a.at,a.out);return x};
@@ -242,27 +263,27 @@ async function teamCal(){
  const ls=await get(isOwner||has('report')?query(C('leaves')):query(C('leaves'),where('approvers','array-contains',em)));TL=ls.filter(l=>l.status!=='Rejected');
  const [y,m]=calM.split('-').map(Number),n=new Date(y,m,0).getDate(),t=today(),ms=calM+'-01',me2=calM+'-31';let cells='';
  for(let i=0;i<new Date(y,m-1,1).getDay();i++)cells+='<div class="cd e"></div>';
- for(let d=1;d<=n;d++){const ds=calM+'-'+String(d).padStart(2,'0'),wk=WK.includes(new Date(ds+'T00:00').getDay()),hl=HOL[ds],L=(wk||hl)?[]:TL.filter(l=>l.from<=ds&&ds<=l.to),ap=L.filter(l=>l.status==='Approved').length,pn=L.length-ap;
-  cells+=`<button class="cd ${hl?'h':wk?'w':ap?'lv':pn?'pn':''}${ds===t?' td':''}" data-a="td" data-k="${ds}"><b>${d}</b><span>${hl?'🎉':''}${ap?'🌴'+ap:''}${pn?' ⏳'+pn:''}</span></button>`}
+ for(let d=1;d<=n;d++){const ds=calM+'-'+String(d).padStart(2,'0'),wk=WK.includes(new Date(ds+'T00:00').getDay()),hl=HOL[ds],L=(wk||hl)?[]:TL.filter(l=>l.from<=ds&&ds<=l.to),ap=L.filter(l=>l.status==='Approved'&&l.type!==FV).length,fa=L.filter(l=>l.status==='Approved'&&l.type===FV).length,pn=L.filter(l=>l.status!=='Approved').length;
+  cells+=`<button class="cd ${hl?'h':wk?'w':ap?'lv':fa?'fv':pn?'pn':''}${ds===t?' td':''}" data-a="td" data-k="${ds}"><b>${d}</b><span>${hl?'🎉':''}${ap?'🌴'+ap:''}${fa?' 🚗'+fa:''}${pn?' ⏳'+pn:''}</span></button>`}
  const mine=TL.filter(l=>l.from<=me2&&l.to>=ms).sort((a,b)=>a.from<b.from?-1:1);
  return `<div class="card">${calTabs()}<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">👥 Who is on leave · ${new Date(y,m-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</h2>
  <div><button class="b s g" data-a="cm" data-k="-1">◀ Prev</button> <button class="b s g" data-a="cm" data-k="0">Today</button> <button class="b s g" data-a="cm" data-k="1">Next ▶</button></div></div>
  <div class="calh" style="margin-top:12px">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div>${x}</div>`).join('')}</div><div class="cal">${cells}</div>
- <div class="lgd"><span>🌴 N = people on approved leave</span><span>⏳ N = leave waiting for approval</span><span>🎉 Holiday</span><span>⬜ Weekly off</span></div>
+ <div class="lgd"><span>🌴 N = people on approved leave</span><span>🚗 N = on field visit</span><span>⏳ N = waiting for approval</span><span>🎉 Holiday</span><span>⬜ Weekly off</span></div>
  <p id="cdet" class="mu" style="margin-top:10px">👆 Tap a day to see who is on leave.</p></div>
  <div class="card"><h2>🗂 Leaves this month</h2>${mine.length?`<div class="tw"><table><tr><th>Name</th><th>Post</th><th>Type</th><th>Dates</th><th>Days</th><th>Status</th></tr>${mine.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.post||'')}</td><td>${esc(l.type)}</td><td>${l.from} to ${l.to}</td><td>${days(l)}</td><td>${tag(l.status)}</td></tr>`).join('')}</table></div>`:'<p class="mu">Nobody is on leave this month.</p>'}</div>`}
 async function cal(){if(calMode==='team'&&canTeamCal())return teamCal();
- const [ls,at]=await Promise.all([get(query(C('leaves'),where('uid','==',uid))),get(query(C('attendance'),where('uid','==',uid)))]);
- const A={};at.forEach(a=>A[a.date]=a);const ds0=[...at.map(a=>a.date),...ls.map(l=>l.from)].sort();CD={ls,A,start:me.doj||ds0[0]||today()};
- const [y,m]=calM.split('-').map(Number),n=new Date(y,m,0).getDate(),t=today(),k={p:0,lv:0,a:0,h:0};let cells='';
+ const [ls,at,cs]=await Promise.all([get(query(C('leaves'),where('uid','==',uid))),get(query(C('attendance'),where('uid','==',uid))),get(query(C('compoffs'),where('uid','==',uid)))]);
+ const A={};at.forEach(a=>A[a.date]=a);const ds0=[...at.map(a=>a.date),...ls.map(l=>l.from)].sort();CD={ls,A,cs,start:me.doj||ds0[0]||today()};
+ const [y,m]=calM.split('-').map(Number),n=new Date(y,m,0).getDate(),t=today(),k={p:0,lv:0,a:0,h:0,fv:0,co:0};let cells='';
  for(let i=0;i<new Date(y,m-1,1).getDay();i++)cells+='<div class="cd e"></div>';
- for(let d=1;d<=n;d++){const ds=calM+'-'+String(d).padStart(2,'0'),x=dayInfo(ds);if('p l hd'.split(' ').includes(x.c))k.p++;else if(x.c==='lv')k.lv++;else if(x.c==='a')k.a++;else if(x.c==='h')k.h++;
+ for(let d=1;d<=n;d++){const ds=calM+'-'+String(d).padStart(2,'0'),x=dayInfo(ds);if('p l hd'.split(' ').includes(x.c))k.p++;else if(x.c==='lv')k.lv++;else if(x.c==='a')k.a++;else if(x.c==='h')k.h++;else if(x.c==='fv')k.fv++;else if(x.c==='co')k.co++;
   cells+=`<button class="cd ${x.c}${ds===t?' td':''}" data-a="cd" data-k="${ds}"><b>${d}</b><span>${x.e}</span></button>`}
- return `<div class="card">${calTabs()}<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">📅 ${new Date(y,m-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</h2>
+ return `${await onLeaveToday()}<div class="card">${calTabs()}<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">📅 ${new Date(y,m-1,1).toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</h2>
  <div><button class="b s g" data-a="cm" data-k="-1">◀ Prev</button> <button class="b s g" data-a="cm" data-k="0">Today</button> <button class="b s g" data-a="cm" data-k="1">Next ▶</button></div></div>
- <div class="tiles" style="margin:12px 0"><div class="tile"><span>✅</span><b>${k.p}</b><small>Days present</small></div><div class="tile"><span>🌴</span><b>${k.lv}</b><small>Leave days</small></div><div class="tile"><span>🔴</span><b>${k.a}</b><small>Absent days</small></div><div class="tile"><span>🎉</span><b>${k.h}</b><small>Holidays</small></div></div>
+ <div class="tiles" style="margin:12px 0"><div class="tile"><span>✅</span><b>${k.p}</b><small>Days present</small></div><div class="tile"><span>🌴</span><b>${k.lv}</b><small>Leave days</small></div><div class="tile"><span>🔴</span><b>${k.a}</b><small>Absent days</small></div><div class="tile"><span>🎉</span><b>${k.h}</b><small>Holidays</small></div><div class="tile"><span>🚗</span><b>${k.fv}</b><small>Field visit days</small></div><div class="tile"><span>⭐</span><b>${k.co}</b><small>Comp-off earned</small></div></div>
  <div class="calh">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div>${x}</div>`).join('')}</div><div class="cal">${cells}</div>
- <div class="lgd"><span>✅ Present</span><span>⏰ Late</span><span>🌗 Half day</span><span>🌴 Approved leave</span><span>⏳ Leave pending</span><span>🎉 Holiday</span><span>🔴 Absent</span><span>⬜ Weekly off</span></div>
+ <div class="lgd"><span>✅ Present</span><span>⏰ Late</span><span>🌗 Half day</span><span>🌴 Approved leave</span><span>⏳ Leave pending</span><span>🎉 Holiday</span><span>🔴 Absent</span><span>🚗 Field visit</span><span>⭐ Comp-off earned</span><span>⬜ Weekly off</span></div>
  <p id="cdet" class="mu" style="margin-top:10px">👆 Tap any day to see the details. Past and future leaves, holidays and attendance all show here.</p></div>`}
 async function ana(){
  const from=fmt(new Date(Date.now()-30*864e5)),t=today(),yr=String(new Date().getFullYear());
@@ -270,9 +291,9 @@ async function ana(){
  const inS=u=>AF.m==='all'||!AF.v||(AF.m==='dept'&&u.dept===AF.v)||(AF.m==='team'&&(u.reportsTo||[]).includes(AF.v))||(AF.m==='emp'&&u.id===AF.v),us=us0.filter(inS),ids=new Set(us.map(u=>u.id)),ls=ls0.filter(l=>ids.has(l.uid)),at=at0.filter(a=>ids.has(a.uid));
  const em2n={};us0.forEach(u=>em2n[(u.email||'').toLowerCase()]=u.name);const opts=AF.m==='dept'?[...new Set(us0.map(u=>u.dept).filter(Boolean))].sort().map(d=>[d,d]):AF.m==='team'?[...new Set(us0.flatMap(u=>u.reportsTo||[]))].map(e=>[e,'Team of '+(em2n[e]||e)]):AF.m==='emp'?us0.sort((a,b)=>a.name<b.name?-1:1).map(u=>[u.id,u.name]):[];
  const fbar=`<div class="card"><div class="row"><label>📊 View data for<select id="am"><option value="all" ${AF.m==='all'?'selected':''}>🏛 Whole SHSRC</option><option value="dept" ${AF.m==='dept'?'selected':''}>🏢 Department by department</option><option value="team" ${AF.m==='team'?'selected':''}>👥 Team by team</option><option value="emp" ${AF.m==='emp'?'selected':''}>👤 Employee by employee</option></select></label>${AF.m==='all'?'':`<label>Choose<select id="av"><option value="">— select —</option>${opts.map(([v,n])=>`<option value="${esc(v)}" ${AF.v===v?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}<span class="mu">Showing ${us.length} employee(s)</span></div></div>`;
- const ap=ls.filter(l=>l.status==='Approved'&&l.from.startsWith(yr)),dd=[];for(let i=29;i>=0;i--)dd.push(fmt(new Date(Date.now()-i*864e5)));
+ const ap=ls.filter(l=>l.status==='Approved'&&l.type!==FV&&l.from.startsWith(yr)),dd=[];for(let i=29;i>=0;i--)dd.push(fmt(new Date(Date.now()-i*864e5)));
  const bt={},bm=Array(12).fill(0),bd={},pp={};ap.forEach(l=>{const n=days(l);bt[l.type]=(bt[l.type]||0)+n;bm[+l.from.slice(5,7)-1]+=n;bd[l.dept||'—']=(bd[l.dept||'—']||0)+n;pp[l.name]=(pp[l.name]||0)+n});
- const top=Object.entries(pp).sort((a,b)=>b[1]-a[1]).slice(0,10),ta=at.filter(a=>a.date===t),onL=new Set(ls.filter(l=>l.status==='Approved'&&l.from<=t&&t<=l.to).map(l=>l.uid)),lv=[...onL].filter(u=>!ta.some(a=>a.uid===u)).length;
+ const top=Object.entries(pp).sort((a,b)=>b[1]-a[1]).slice(0,10),ta=at.filter(a=>a.date===t),onL=new Set(ls.filter(l=>l.status==='Approved'&&l.type!==FV&&l.from<=t&&t<=l.to).map(l=>l.uid)),lv=[...onL].filter(u=>!ta.some(a=>a.uid===u)).length;
  const pend=ls.filter(l=>l.status==='Pending').length,tot=ap.reduce((a,l)=>a+days(l),0),wk=at.filter(a=>a.out&&a.at),avgH=wk.length?Math.round(wk.reduce((a,x)=>a+(x.out-x.at)/36e5,0)/wk.length*10)/10:0;
  POST=async()=>{if(!window.Chart)await new Promise((r,j)=>{const x=document.createElement('script');x.src='https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';x.onload=r;x.onerror=j;document.head.appendChild(x)});
   Chart.defaults.color=getComputedStyle(document.documentElement).getPropertyValue('--mu').trim()||'#888';const P=['#17806f','#2f6fb0','#e3b04a','#ef7a6c','#9b59b6','#4cc58b','#6fa8e0','#f39c12','#1abc9c','#e67e22'];
@@ -285,14 +306,14 @@ async function ana(){
  <div class="card"><h2>🏢 Leave days by department</h2><div class="chart"><canvas id="g5"></canvas></div></div><div class="card"><h2>🏅 Top 10 by leave days</h2><div class="chart"><canvas id="g6"></canvas></div></div></div>`}
 let rep=[];
 async function report(){
- const [us,ls,at]=await Promise.all([get(query(C('users'))),get(query(C('leaves'))),get(query(C('attendance'),where('date','>=',month+'-01'),where('date','<=',month+'-31')))]);
+ const [us,ls,at,cos]=await Promise.all([get(query(C('users'))),get(query(C('leaves'))),get(query(C('attendance'),where('date','>=',month+'-01'),where('date','<=',month+'-31'))),get(query(C('compoffs')))]);
  const [y,m]=month.split('-').map(Number),n=new Date(y,m,0).getDate(),t=today();
- rep=us.sort((a,b)=>a.name<b.name?-1:1).map(u=>{const c={Present:0,Late:0,'Half day':0,Leave:0,Absent:0,hrs:0};
+ rep=us.sort((a,b)=>a.name<b.name?-1:1).map(u=>{const c={Present:0,Late:0,'Half day':0,Leave:0,FV:0,Absent:0,hrs:0};
   for(let i=1;i<=n;i++){const d=month+'-'+String(i).padStart(2,'0');if(d>t||off(d))continue;const a=at.find(x=>x.uid===u.id&&x.date===d);if(a){c[a.status]++;if(a.out&&a.at)c.hrs+=(a.out-a.at)/36e5;continue}
-   const l=ls.find(x=>x.uid===u.id&&x.status==='Approved'&&x.from<=d&&d<=x.to);if(l)c.Leave+=l.half?.5:1;else c.Absent++}
-  return [u.name,u.post||'',u.dept||'',c.Present,c.Late,c['Half day'],c.Leave,c.Absent,Math.round(c.hrs*10)/10,(u.allow??21)-used(ls.filter(l=>l.uid===u.id))]});
+   const l=ls.find(x=>x.uid===u.id&&x.status==='Approved'&&x.from<=d&&d<=x.to);if(l){if(l.type===FV)c.FV+=1;else c.Leave+=l.half?.5:1}else c.Absent++}
+  return [u.name,u.post||'',u.dept||'',c.Present,c.Late,c['Half day'],c.Leave,c.FV,c.Absent,Math.round(c.hrs*10)/10,(u.allow??21)-used(ls.filter(l=>l.uid===u.id)),coBal(cos.filter(x=>x.uid===u.id),ls.filter(l=>l.uid===u.id))]});
  return `<div class="card"><h2>📊 Monthly report</h2><div class="row"><label>Month<input type="month" id="rm" value="${month}"></label><button class="b" data-a="dlrep">Download Excel</button></div>
- <div class="tw"><table><tr><th>Name</th><th>Post</th><th>Department</th><th>Present</th><th>Late</th><th>Half day</th><th>Leave</th><th>Absent</th><th>Hours</th><th>Leave left</th></tr>${rep.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table></div>
+ <div class="tw"><table><tr><th>Name</th><th>Post</th><th>Department</th><th>Present</th><th>Late</th><th>Half day</th><th>Leave</th><th>Field visit</th><th>Absent</th><th>Hours</th><th>Leave left</th><th>Comp-off left</th></tr>${rep.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table></div>
  <p class="mu">Weekends and holidays are not counted. A working day with no check-in and no approved leave counts as Absent.</p></div>`}
 
 let PU=[];
@@ -334,17 +355,29 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
   const w=writeBatch(db);w.set(doc(db,'users',uid),me);w.set(doc(db,'phoneIndex',mo),{email:em,uid});await w.commit();reg=false;isOwner=false;
   if(em===OWNER){sendEmailVerification(c.user).catch(()=>{});alert('A verification email was sent to '+em+'. Click the link in it, then sign in again to get HR powers.')}afterLogin();tab='mine';show()}
  if(a==='req'){const f=$('#f').value,o=$('#o').value,h=$('#h').checked;if(!f||!o||o<f)return m('Check the dates.');if(h&&f!==o)return m('Half day needs the same date.');
+  if($('#t').value==='Compensatory leave'){const [cs2,ls2]=await Promise.all([get(query(C('compoffs'),where('uid','==',uid))),get(query(C('leaves'),where('uid','==',uid)))]),al2=coAlloc(cs2,ls2,{type:'Compensatory leave',status:'Pending',from:f,to:o,half:h});if(al2.short>0)return m('Not enough valid comp-off balance for these dates (comp-off is valid for 1 year). Available: '+coBal(cs2,ls2)+' day(s). Register a comp-off first.')}
   const hd=!!me.head,ref=await addDoc(C('leaves'),{uid,email:em,name:me.name,post:me.post||'',dept:me.dept||'',type:$('#t').value,from:f,to:o,half:h,note:$('#r').value.trim(),status:hd?'Approved':'Pending',decidedBy:hd?'self':'',head:hd,approvers:apprs(),created:Date.now()});
-  if(!hd)notify('applied',ref.id);toast('😊','Your leave request was submitted!');show()}
+  if(hd)boardPut(ref.id,{uid,name:me.name,dept:me.dept||'',type:$('#t').value,from:f,to:o,half:h});if(!hd)notify('applied',ref.id);toast('😊','Your leave request was submitted!');show()}
+ if(a==='coreg'){const d=$('#cw').value,h=$('#ch').checked;if(!d)return m('Choose the date you worked.');if(d>today())return m('You can register comp-off only for a day you have already worked.');
+  if(!off(d))return m('Comp-off can be registered only for a weekly off (Saturday/Sunday) or a holiday.');
+  const ex=await get(query(C('compoffs'),where('uid','==',uid)));if(ex.some(c=>c.workDate===d&&c.status!=='Rejected'))return m('You have already registered a comp-off for this date.');
+  const hd=!!me.head,ref=await addDoc(C('compoffs'),{uid,email:em,name:me.name,post:me.post||'',dept:me.dept||'',workDate:d,half:h,note:$('#cr').value.trim(),status:hd?'Approved':'Pending',decidedBy:hd?'self':'',head:hd,approvers:apprs(),created:Date.now()});
+  if(!hd)notify('applied',ref.id,'compoffs');toast('⭐','Comp-off registered!');show();return}
+ if(a==='cdel'&&confirm('Cancel this comp-off request?')){await deleteDoc(doc(db,'compoffs',k));show();return}
+ if(a==='fvreq'){const f=$('#ff').value,o=$('#ft').value,p=$('#fp').value.trim(),mm=t=>{$('#m2').textContent=t};if(!f||!o||o<f)return mm('Check the dates.');if(!p)return mm('Please enter the place or area.');
+  const hd=!!me.head,ref=await addDoc(C('leaves'),{uid,email:em,name:me.name,post:me.post||'',dept:me.dept||'',type:FV,from:f,to:o,half:false,place:p,note:$('#fo').value.trim(),status:hd?'Approved':'Pending',decidedBy:hd?'self':'',head:hd,approvers:apprs(),created:Date.now()});
+  if(hd)boardPut(ref.id,{uid,name:me.name,dept:me.dept||'',type:FV,place:p,from:f,to:o,half:false});if(!hd)notify('applied',ref.id);toast('🚗','Field visit submitted!');show();return}
+ if(a==='cset'){await updateDoc(doc(db,'compoffs',k),{status:b.dataset.v,decidedBy:em});notify('decided',k,'compoffs');show();return}
  if(a==='del'&&confirm('Cancel this request?')){await deleteDoc(doc(db,'leaves',k));show()}
  if(a==='dlmine'){const ls=(await get(query(C('leaves'),where('uid','==',uid)))).sort((a,b)=>a.from<b.from?1:-1);await xl({'My leave':[LH,...ls.map(LR)]},'my-leave-data.xlsx')}
- if(a==='ci'){const o=await offCfg();let loc={};if(o&&!isOwner){const c=await gp(),dist=Math.round(hav(o.lat,o.lng,c.latitude,c.longitude));
+ if(a==='ci'){const o=await offCfg(),fvL=await myFV();let loc={},fvA={};if(o&&!isOwner){const c=await gp(),dist=Math.round(hav(o.lat,o.lng,c.latitude,c.longitude));
    if(c.accuracy>200)return alert('Your location is not accurate enough (±'+Math.round(c.accuracy)+' m). Turn on GPS and try again.');
-   if(dist>o.radius)return alert('You are about '+dist+' m from the office. Check-in works only within '+o.radius+' m of the office premises.');loc={lat:c.latitude,lng:c.longitude,acc:Math.round(c.accuracy),dist}}
-  const id=today()+'_'+uid,s=await getDoc(doc(db,'attendance',id));await setDoc(doc(db,'attendance',id),{uid,name:me.name,dept:me.dept||'',date:today(),status:k,at:s.exists()?s.data().at:Date.now(),approvers:apprs(),...(s.exists()&&s.data().out?{out:s.data().out}:{}),...loc});show()}
- if(a==='co'){const id=today()+'_'+uid,s=await getDoc(doc(db,'attendance',id));if(!s.exists())return alert('Please check in first.');const o=await offCfg();let loc={};
-  if(o&&!isOwner){const c=await gp(),dist=Math.round(hav(o.lat,o.lng,c.latitude,c.longitude));if(c.accuracy>200)return alert('Your location is not accurate enough. Turn on GPS and try again.');if(dist>o.radius)return alert('You are about '+dist+' m from the office. Check-out works only inside the office premises.');loc={lat:c.latitude,lng:c.longitude,acc:Math.round(c.accuracy),dist}}
-  await setDoc(doc(db,'attendance',id),{...s.data(),out:Date.now(),...loc});toast('🚪','Checked out. Worked '+hrs(s.data().at,Date.now()));show()}
+   if(dist>o.radius){if(!fvL)return alert('You are about '+dist+' m from the office. Check-in works only within '+o.radius+' m of the office premises (or on an approved field-visit day).');fvA={fv:fvL.id,place:fvL.place||''}}
+   loc={lat:c.latitude,lng:c.longitude,acc:Math.round(c.accuracy),dist}}
+  const id=today()+'_'+uid,s=await getDoc(doc(db,'attendance',id));await setDoc(doc(db,'attendance',id),{uid,name:me.name,dept:me.dept||'',date:today(),status:k,at:s.exists()?s.data().at:Date.now(),approvers:apprs(),...(s.exists()&&s.data().out?{out:s.data().out}:{}),...loc,...fvA});show()}
+ if(a==='co'){const id=today()+'_'+uid,s=await getDoc(doc(db,'attendance',id));if(!s.exists())return alert('Please check in first.');const o=await offCfg(),fvL=await myFV();let loc={},fvA={};
+  if(o&&!isOwner){const c=await gp(),dist=Math.round(hav(o.lat,o.lng,c.latitude,c.longitude));if(c.accuracy>200)return alert('Your location is not accurate enough. Turn on GPS and try again.');if(dist>o.radius){if(!fvL)return alert('You are about '+dist+' m from the office. Check-out works only inside the office premises (or on an approved field-visit day).');fvA={fv:fvL.id,place:fvL.place||''}}loc={lat:c.latitude,lng:c.longitude,acc:Math.round(c.accuracy),dist}}
+  await setDoc(doc(db,'attendance',id),{...s.data(),out:Date.now(),...loc,...fvA});toast('🚪','Checked out. Worked '+hrs(s.data().at,Date.now()));show()}
  if(a==='sn'){await setDoc(doc(db,'config','notice'),{text:$('#notice').value.trim()});NOTICE=$('#notice').value.trim();toast('📢','Notice updated');show()}
  if(a==='co2'){const nm=b.dataset.n;openChat(k,nm);return}
  if(a==='chr'){const h=DIR.find(u=>u.hr);if(!h)return alert('HR has not signed in to the new version yet. Please try later.');return openChat(h.id,h.name)}
@@ -353,12 +386,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  if(a==='ol'){const r=+$('#orad').value||250,c=await gp();if(c.accuracy>100&&!confirm('Your location accuracy is only ±'+Math.round(c.accuracy)+' m. Save anyway? Better: use your phone, outdoors near the entrance.'))return;
   const dl=r/111320,dg=r/(111320*Math.cos(c.latitude*Math.PI/180));await setDoc(doc(db,'config','office'),{lat:c.latitude,lng:c.longitude,radius:r,minLat:c.latitude-dl,maxLat:c.latitude+dl,minLng:c.longitude-dg,maxLng:c.longitude+dg});toast('📍','Office location saved');show()}
  if(a==='olx'&&confirm('Turn off the location check? Check-in will then work from anywhere.')){await deleteDoc(doc(db,'config','office'));show()}
- if(a==='set'){await updateDoc(doc(db,'leaves',k),{status:b.dataset.v,decidedBy:em});notify('decided',k);show()}
+ if(a==='set'){await updateDoc(doc(db,'leaves',k),{status:b.dataset.v,decidedBy:em});if(b.dataset.v==='Approved'){const lv=(await getDoc(doc(db,'leaves',k))).data();boardPut(k,lv)}notify('decided',k);show()}
  if(a==='ps'){const d={name:$('#pn').value.trim(),post:$('#pp').value.trim(),dept:$('#pd').value.trim(),doj:$('#pj').value};if(!d.name)return m('Name is required.');d.nameLower=d.name.toLowerCase();if(photoData)d.photo=photoData;const mo=$('#pm').value.replace(/\D/g,'');const w=writeBatch(db);
   if(mo!==(me.mobile||'')){if(!/^[6-9]\d{9}$/.test(mo))return m('Enter a valid 10-digit mobile number.');const ex=await getDoc(doc(db,'phoneIndex',mo));if(ex.exists()&&ex.data().uid!==uid)return m('This mobile number is already used by another account.');
    d.mobile=mo;if(me.mobile)w.delete(doc(db,'phoneIndex',me.mobile));w.set(doc(db,'phoneIndex',mo),{email:em,uid})}
   w.update(doc(db,'users',uid),d);await w.commit();me={...me,...d};syncDir();toast('✅','Profile saved');show()}
- if(a==='dlrep')await xl({Report:[['Name','Post','Department','Present','Late','Half day','Leave','Absent','Hours worked','Leave left'],...rep]},'attendance-report-'+month+'.xlsx');
+ if(a==='dlrep')await xl({Report:[['Name','Post','Department','Present','Late','Half day','Leave','Field visit','Absent','Hours worked','Leave left','Comp-off left'],...rep]},'attendance-report-'+month+'.xlsx');
  if(a==='alltabs'){b.closest('tr').querySelectorAll('.tb').forEach(c=>c.checked=true);return}
  if(a==='sp'){const r=b.closest('tr'),q=s=>r.querySelector(s);const uu=PU.find(x=>x.id===r.dataset.u),mo=q('.mb').value.replace(/\D/g,'');
   if(mo!==(uu.mobile||'')){if(mo&&!/^[6-9]\d{9}$/.test(mo))return alert('Enter a valid 10-digit mobile number.');if(mo){const ex=await getDoc(doc(db,'phoneIndex',mo));if(ex.exists()&&ex.data().uid!==uu.id)return alert('This mobile number is already used by another account.')}
@@ -382,7 +415,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
 
  if(a==='cm'){const [y,mm]=calM.split('-').map(Number);calM=+k===0?today().slice(0,7):fmt(new Date(y,mm-1+(+k),1)).slice(0,7);return show()}
  if(a==='cmode'){calMode=k;return show()}
- if(a==='td'){const L=TL.filter(l=>l.from<=k&&k<=l.to&&!WK.includes(new Date(k+'T00:00').getDay())&&!HOL[k]);$('#cdet').innerHTML='<b>'+new Date(k+'T00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</b>'+(HOL[k]?' — 🎉 '+esc(HOL[k]):'')+(L.length?'<br>'+L.map(l=>'• <b>'+esc(l.name)+'</b>'+(l.post?' ('+esc(l.post)+')':'')+' — '+esc(l.type)+' · '+(l.status==='Approved'?'✅ approved':'⏳ pending')).join('<br>'):'<br>Nobody on leave.')}
+ if(a==='td'){const L=TL.filter(l=>l.from<=k&&k<=l.to&&!WK.includes(new Date(k+'T00:00').getDay())&&!HOL[k]);$('#cdet').innerHTML='<b>'+new Date(k+'T00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</b>'+(HOL[k]?' — 🎉 '+esc(HOL[k]):'')+(L.length?'<br>'+L.map(l=>'• <b>'+esc(l.name)+'</b>'+(l.post?' ('+esc(l.post)+')':'')+' — '+esc(l.type)+(l.place?' · '+esc(l.place):'')+' · '+(l.status==='Approved'?'✅ approved':'⏳ pending')).join('<br>'):'<br>Nobody on leave.')}
  if(a==='cd'){const x=dayInfo(k);$('#cdet').innerHTML='<b>'+new Date(k+'T00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</b> — '+x.e+' '+esc(x.t||'No record')}
  }catch(x){reg=false;m(x.code==='auth/invalid-credential'?'Wrong email or password.':x.code==='auth/email-already-in-use'?'This email already has an account.':x.message)}});
 </script></body></html>
